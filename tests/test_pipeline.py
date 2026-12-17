@@ -572,5 +572,42 @@ class SpanishGarminExportTests(unittest.TestCase):
         self.assertEqual(shots[1]["club_label"], "7 Iron")
 
 
+class MetricDisplayUnitsTests(unittest.TestCase):
+    def test_metric_conversion_of_analysis(self) -> None:
+        from golf.units import convert_analysis_to_metric
+
+        analysis = {
+            "clubs": [{"avg_carry_distance": 100.0, "avg_ball_speed": 100.0, "avg_smash_factor": 1.3}],
+            "data_quality": {"missing_by_field": {"carry_distance": 3}},
+            "environment": {"conditions": {"temperature_avg": 68.0, "air_pressure_avg": 29.53}},
+            "forecasts": {"per_club": {"7 Iron": {"carry": {"predictions": [100.0]}, "smash": {"predictions": [1.3]}}}},
+            "recommendations": [{"evidence": "Carry gap: 10.0 yds | overlap: 5 yards"}],
+        }
+        out = convert_analysis_to_metric(analysis)
+        self.assertAlmostEqual(out["clubs"][0]["avg_carry_distance"], 91.4)
+        self.assertAlmostEqual(out["clubs"][0]["avg_ball_speed"], 44.7)
+        self.assertEqual(out["clubs"][0]["avg_smash_factor"], 1.3)
+        self.assertEqual(out["data_quality"]["missing_by_field"]["carry_distance"], 3)
+        self.assertAlmostEqual(out["environment"]["conditions"]["temperature_avg"], 20.0)
+        self.assertAlmostEqual(out["environment"]["conditions"]["air_pressure_avg"], 100.0)
+        self.assertEqual(out["forecasts"]["per_club"]["7 Iron"]["carry"]["predictions"], [91.4])
+        self.assertEqual(out["forecasts"]["per_club"]["7 Iron"]["smash"]["predictions"], [1.3])
+        self.assertEqual(out["recommendations"][0]["evidence"], "Carry gap: 9.1 m | overlap: 5 m")
+        self.assertEqual(out["units"]["club_speed"], "mph")
+        self.assertEqual(analysis["clubs"][0]["avg_carry_distance"], 100.0)  # input untouched
+
+    def test_metric_site_has_no_imperial_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            data_dir.mkdir()
+            (data_dir / "es.csv").write_text(SPANISH_CSV, encoding="utf-8")
+            out = Path(tmp) / "site"
+            build_command(data_dir, out, units="metric")
+            for page in out.glob("*.html"):
+                html = page.read_text(encoding="utf-8")
+                self.assertNotIn(" yds", html, page.name)
+                self.assertNotIn("°F", html, page.name)
+
+
 if __name__ == "__main__":
     unittest.main()

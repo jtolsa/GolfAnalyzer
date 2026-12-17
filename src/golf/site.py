@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .units import localize_html
+
 
 def render_html() -> str:
     return """<!doctype html>
@@ -2450,17 +2452,18 @@ def render_session_reviews_page() -> str:
     )
 
 
-def write_site(data: dict[str, Any], output_dir: Path) -> None:
+def write_site(data: dict[str, Any], output_dir: Path, units: str = "imperial") -> None:
+    """Write the dashboard.  *data* must already be in the display *units*."""
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "site-data.js").write_text(
         "window.GOLF_SITE_DATA = " + json.dumps(data, indent=2) + ";\n",
         encoding="utf-8",
     )
-    (output_dir / "index.html").write_text(render_html(), encoding="utf-8")
-    (output_dir / "clubs.html").write_text(render_clubs_page(), encoding="utf-8")
-    (output_dir / "sessions.html").write_text(render_sessions_page(), encoding="utf-8")
-    (output_dir / "session-reviews.html").write_text(render_session_reviews_page(), encoding="utf-8")
-    (output_dir / "gapping.html").write_text(render_gapping_page(), encoding="utf-8")
-    (output_dir / "data-quality.html").write_text(render_data_quality_page(), encoding="utf-8")
-    (output_dir / "coaching.html").write_text(render_coaching_page(), encoding="utf-8")
+    (output_dir / "index.html").write_text(localize_html(render_html(), units), encoding="utf-8")
+    (output_dir / "clubs.html").write_text(localize_html(render_clubs_page(), units), encoding="utf-8")
+    (output_dir / "sessions.html").write_text(localize_html(render_sessions_page(), units), encoding="utf-8")
+    (output_dir / "session-reviews.html").write_text(localize_html(render_session_reviews_page(), units), encoding="utf-8")
+    (output_dir / "gapping.html").write_text(localize_html(render_gapping_page(), units), encoding="utf-8")
+    (output_dir / "data-quality.html").write_text(localize_html(render_data_quality_page(), units), encoding="utf-8")
+    (output_dir / "coaching.html").write_text(localize_html(render_coaching_page(), units), encoding="utf-8")
     (output_dir / ".nojekyll").write_text("", encoding="utf-8")
