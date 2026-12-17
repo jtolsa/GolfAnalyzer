@@ -528,5 +528,49 @@ class TestPredictionsPersistence(unittest.TestCase):
             self.assertIn("previous_forecasts", analysis2)
 
 
+SPANISH_CSV = (
+    "\ufeffFecha,Jugador,Nombre del palo,Tipo de palo,Vel. palo,Velocidad de la pelota,"
+    "Calidad del impacto,Dist.\u200bvuelo,Distancia total,Distancia de desviación de vuelo,"
+    "Altura máxima,Temperatura,Presión de aire\n"
+    ",,,,[mph],[mph],,[m],[m],[m],[m],[deg C],[kPa]\n"
+    "11/12/26 16:58:51,Javi,56,Sand Wedge,60,55,0.92,60,64,-3,10,20,100\n"
+    "13/12/26 17:00:00,Javi,,Hierro 7,75,100,1.33,130,140,2,20,20,100\n"
+)
+
+
+class SpanishGarminExportTests(unittest.TestCase):
+    def _load(self) -> dict:
+        from golf.ingest import load_session
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Driving_Range-es.csv"
+            path.write_text(SPANISH_CSV, encoding="utf-8")
+            return load_session(path)
+
+    def test_headers_map_to_internal_fields(self) -> None:
+        shot = self._load()["shots"][0]
+        self.assertEqual(shot["player"], "Javi")
+        self.assertAlmostEqual(shot["ball_speed"], 55)
+        self.assertAlmostEqual(shot["smash_factor"], 0.92)
+        self.assertIsNotNone(shot["carry_distance"])  # header had a zero-width space
+
+    def test_dates_are_day_first(self) -> None:
+        shots = self._load()["shots"]
+        self.assertEqual(shots[0]["shot_timestamp"], "2026-12-11T16:58:51")
+        self.assertEqual(shots[1]["shot_timestamp"], "2026-12-13T17:00:00")
+
+    def test_metric_units_converted(self) -> None:
+        shot = self._load()["shots"][0]
+        self.assertAlmostEqual(shot["carry_distance"], 60 * 1.09361, places=2)
+        self.assertAlmostEqual(shot["apex_height"], 10 * 1.09361, places=2)
+        self.assertAlmostEqual(shot["temperature"], 68.0, places=1)
+        self.assertAlmostEqual(shot["air_pressure"], 29.53, places=2)
+
+    def test_club_labels_translated(self) -> None:
+        shots = self._load()["shots"]
+        self.assertEqual(shots[0]["club_label"], "Sand Wedge")  # bare loft "56" skipped
+        self.assertEqual(shots[1]["club_label"], "7 Iron")
+
+
 if __name__ == "__main__":
     unittest.main()

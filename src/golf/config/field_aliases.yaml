@@ -115,6 +115,56 @@ aliases:
   "Spin Rate": spin_rate
   "Smash Factor": smash_factor
 
+  # ── Garmin Golf app — Spanish locale (Range export) ─────────────────────────
+  # Same columns as the English Range export, translated.  The app writes
+  # dates day-first (dd/mm/yy) and distances in metres in this locale; see
+  # ingest.py for date handling and the unit_conversions below.
+  # Note: "Dist.\u200bvuelo" contains a zero-width space in the raw export;
+  # ingest strips zero-width characters from headers before alias lookup.
+  Fecha: date
+  Jugador: player
+  "Nombre del palo": club_name
+  "Marca/modelo": brand_model
+  "Tipo de palo": club_type
+  "Vel. palo": club_speed
+  "Ángulo de ataque": attack_angle
+  "Línea cabeza del palo": club_path
+  "Cara del palo": club_face
+  "Cara a línea": face_to_path
+  "Velocidad de la pelota": ball_speed
+  "Calidad del impacto": smash_factor
+  "Ángulo de lanzamiento": launch_angle
+  "Dirección de lanzamiento": launch_direction
+  Retroceso: back_spin
+  "Efecto lateral": side_spin
+  "Velocidad de rotación": spin_rate
+  "Tipo de velocidad de rotación": spin_rate_type
+  "Eje de rotación": spin_axis
+  "Altura máxima": apex_height
+  "Dist.vuelo": carry_distance
+  "Distancia de vuelo": carry_distance
+  "Ángulo de desviación de vuelo": carry_deviation_angle
+  "Distancia de desviación de vuelo": carry_deviation_distance
+  "Distancia total": total_distance
+  "Ángulo de desviación total": total_deviation_angle
+  "Distancia de desviación total": total_deviation_distance
+  "Distancia total objetivo": target_total_distance
+  "Distancia objetivo de vuelo": target_carry_distance
+  Nota: note
+  Etiqueta: tag
+  "Densidad del aire": air_density
+  Temperatura: temperature
+  "Presión de aire": air_pressure
+  "Humedad relativa": relative_humidity
+  "Longitud de regreso": back_stroke_length
+  "Longitud del movimiento hacia adelante": forward_stroke_length
+  "Tiempo objetivo de backswing": target_backswing_time
+  "Tiempo objetivo de downswing": target_downswing_time
+  "T. backswing": backswing_time
+  "T. downswing": downswing_time
+  "Tempo objetivo": target_tempo
+  "Tempo de swing": swing_tempo
+
   # ── Rapsodo MLM2 ────────────────────────────────────────────────────────────
   ClubSpeed: club_speed
   BallSpeed: ball_speed
@@ -164,6 +214,10 @@ unit_conversions:
   ft:     0.33333    # feet → yards (used for Garmin apex height)
   feet:   0.33333
 
+  # Pressure (Garmin Spanish/metric exports report kPa; dashboard shows inHg)
+  kpa:    0.2953     # kilopascals → inches of mercury
+  hpa:    0.02953    # hectopascals → inches of mercury
+
 # Fields that carry distance/speed units and should be converted.
 distance_speed_fields:
   - club_speed
@@ -173,6 +227,7 @@ distance_speed_fields:
   - total_distance
   - total_deviation_distance
   - apex_height
+  - air_pressure
 
 # ── Header-row anchors ───────────────────────────────────────────────────────
 # Cell values (case-insensitive) that, when found in a row, indicate it is a
@@ -187,6 +242,7 @@ header_anchors:
   - time
   - timestamp
   - datetime
+  - fecha
 
 # ── Zero-value critical fields ───────────────────────────────────────────────
 # The Garmin R10 occasionally records phantom shots where these key fields
