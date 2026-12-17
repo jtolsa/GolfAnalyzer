@@ -132,7 +132,54 @@ def validate_shot(shot: dict[str, Any]) -> dict[str, Any]:
     return shot
 
 
+_ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
+
+
+def clean_header(value: str) -> str:
+    """Strip whitespace and invisible zero-width characters from a header cell.
+
+    The Spanish Garmin Golf export writes "Dist.\u200bvuelo" with a
+    zero-width space that ``str.strip`` does not remove.
+    """
+    return _ZERO_WIDTH_RE.sub("", value).strip()
+
+
+# Header cells that identify a Spanish-locale Garmin Golf export.  That
+# locale writes dates day-first (dd/mm/yy) and club types in Spanish.
+_SPANISH_HEADER_MARKERS = {"fecha", "jugador", "tipo de palo", "nombre del palo"}
+
+# Spanish club-type prefixes → canonical English names used by analytics.
+_SPANISH_CLUB_PREFIXES = (
+    (re.compile(r"^hierro\s*(\w+)$", re.IGNORECASE), "{} Iron"),
+    (re.compile(r"^madera\s*(\w+)$", re.IGNORECASE), "{} Wood"),
+    (re.compile(r"^h[ií]brido\s*(\w+)$", re.IGNORECASE), "{} Hybrid"),
+)
+_SPANISH_CLUB_NAMES = {
+    "madera": "Wood",
+    "híbrido": "Hybrid",
+    "hibrido": "Hybrid",
+    "hierro": "Iron",
+}
+
+
+def translate_club_type(value: str | None) -> str | None:
+    """Translate a Spanish Garmin club type (e.g. "Hierro 7") to English ("7 Iron").
+
+    Values that are already English (e.g. "Pitching Wedge", "Driver") pass
+    through unchanged.
+    """
+    if not value:
+        return value
+    cleaned = value.strip()
+    for pattern, template in _SPANISH_CLUB_PREFIXES:
+        match = pattern.match(cleaned)
+        if match:
+            return template.format(match.group(1))
+    return _SPANISH_CLUB_NAMES.get(cleaned.lower(), cleaned)
+
+
 def normalize_header(value: str) -> str:
+    value = clean_header(value)
     try:
         aliases = _get_aliases()
     except Exception:
@@ -159,16 +206,23 @@ def parse_float(value: str) -> float | None:
         return None
 
 
-def parse_timestamp(value: str) -> str | None:
+_MONTH_FIRST_FORMATS = (
+    "%m/%d/%y %H:%M:%S",
+    "%m/%d/%Y %H:%M:%S",
+    "%m/%d/%y %I:%M:%S %p",
+    "%m/%d/%Y %I:%M:%S %p",
+)
+_DAY_FIRST_FORMATS = (
+    "%d/%m/%y %H:%M:%S",
+    "%d/%m/%Y %H:%M:%S",
+)
+
+
+def parse_timestamp(value: str, day_first: bool = False) -> str | None:
     cleaned = value.strip()
     if not cleaned:
         return None
-    for fmt in (
-        "%m/%d/%y %H:%M:%S",
-        "%m/%d/%Y %H:%M:%S",
-        "%m/%d/%y %I:%M:%S %p",
-        "%m/%d/%Y %I:%M:%S %p",
-    ):
+    for fmt in _DAY_FIRST_FORMATS if day_first else _MONTH_FIRST_FORMATS:
         try:
             parsed = dt.datetime.strptime(cleaned, fmt)
             return parsed.isoformat()
@@ -178,8 +232,13 @@ def parse_timestamp(value: str) -> str | None:
 
 
 def preferred_club_label(shot: dict[str, Any]) -> str:
+    club_name = shot.get("club_name")
+    # A bare loft such as "56" says nothing about the club family, so the
+    # club type ("Sand Wedge") is the more useful label.
+    if club_name and not re.search(r"[A-Za-z]", club_name) and shot.get("club_type"):
+        club_name = None
     return (
-        shot.get("club_name")
+        club_name
         or shot.get("club_type")
         or shot.get("brand_model")
         or "Unknown club"
@@ -221,6 +280,13 @@ def _apply_unit_conversions(shot: dict[str, Any], units: dict[str, str]) -> dict
         value = shot.get(field)
         if isinstance(value, (int, float)):
             shot[field] = round(value * factor, 4)
+
+    # Temperature needs an offset, not just a factor: the dashboard shows °F.
+    temp_unit = units.get("temperature", "").strip("[]").strip().lower()
+    if temp_unit in {"deg c", "°c", "c", "celsius"}:
+        value = shot.get("temperature")
+        if isinstance(value, (int, float)):
+            shot["temperature"] = round(value * 9 / 5 + 32, 2)
     return shot
 
 
@@ -257,7 +323,7 @@ def load_session(path: Path) -> dict[str, Any]:
 
     header_row_index: int | None = None
     for index, row in enumerate(raw_rows):
-        stripped = [cell.strip() for cell in row]
+        stripped = [clean_header(cell) for cell in row]
         if not any(stripped):
             continue
         stripped_lower = [cell.lower() for cell in stripped]
@@ -276,8 +342,9 @@ def load_session(path: Path) -> dict[str, Any]:
             "Ensure at least two column names match the field-alias config."
         )
 
-    headers = [cell.strip() for cell in raw_rows[header_row_index]]
+    headers = [clean_header(cell) for cell in raw_rows[header_row_index]]
     normalized_headers = [normalize_header(h) for h in headers]
+    is_spanish = any(h.lower() in _SPANISH_HEADER_MARKERS for h in headers)
 
     # ── Determine units row ──────────────────────────────────────────────────
     next_index = header_row_index + 1
@@ -309,7 +376,7 @@ def load_session(path: Path) -> dict[str, Any]:
         )
         if date_index is not None:
             raw_date = row[date_index].strip() if date_index < len(row) else ""
-            if raw_date and parse_timestamp(raw_date) is None:
+            if raw_date and parse_timestamp(raw_date, day_first=is_spanish) is None:
                 continue  # non-data row — skip
 
         shot_number += 1
@@ -318,13 +385,15 @@ def load_session(path: Path) -> dict[str, Any]:
         for index, header in enumerate(normalized_headers):
             raw_value = padded_row[index].strip() if index < len(padded_row) else ""
             if header == "date":
-                shot["shot_timestamp"] = parse_timestamp(raw_value)
+                shot["shot_timestamp"] = parse_timestamp(raw_value, day_first=is_spanish)
             elif header in TEXT_FIELDS:
                 shot[header] = raw_value or None
             else:
                 shot[header] = parse_float(raw_value)
 
         _apply_unit_conversions(shot, units)
+        if is_spanish:
+            shot["club_type"] = translate_club_type(shot.get("club_type"))
         validate_shot(shot)
 
         shot["session_id"] = slugify(path.stem)
