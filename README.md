@@ -17,6 +17,8 @@ pip install -e .
 
 # 3. Build the dashboard
 golf-build build --data-dir Data --output-dir output/site
+#    Add --units metric for metres, m/s ball speed, °C and kPa
+#    (club speed stays in mph). The GitHub Pages workflow uses metric.
 
 # 4. Open the dashboard
 open output/site/index.html

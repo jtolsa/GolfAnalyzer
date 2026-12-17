@@ -40,7 +40,7 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install .
 
       - name: Build analytics site
-        run: python -m golf.cli build --data-dir Data --output-dir output/site
+        run: python -m golf.cli build --data-dir Data --output-dir output/site --units metric
 
       - name: Set up Pages
         uses: actions/configure-pages@v5

@@ -8,6 +8,7 @@ from pathlib import Path
 from .analytics import build_analysis
 from .ingest import load_sessions
 from .site import write_site
+from .units import UNIT_SYSTEMS, convert_analysis_to_metric
 
 
 def normalize_output_dir(path: Path) -> Path:
@@ -18,7 +19,7 @@ def normalize_output_dir(path: Path) -> Path:
     return path
 
 
-def build_command(data_dir: Path, output_dir: Path) -> dict:
+def build_command(data_dir: Path, output_dir: Path, units: str = "imperial") -> dict:
     sessions = load_sessions(data_dir)
 
     predictions_path = output_dir / "predictions.json"
@@ -30,10 +31,13 @@ def build_command(data_dir: Path, output_dir: Path) -> dict:
             previous_forecasts = None
 
     analysis = build_analysis(sessions, previous_forecasts)
+    # Analytics run in imperial; convert only what is shown.  predictions.json
+    # below stays imperial so the next build can compare like with like.
+    display = convert_analysis_to_metric(analysis) if units == "metric" else analysis
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "analysis.json").write_text(json.dumps(analysis, indent=2), encoding="utf-8")
-    write_site(analysis, output_dir)
+    (output_dir / "analysis.json").write_text(json.dumps(display, indent=2), encoding="utf-8")
+    write_site(display, output_dir, units)
 
     if analysis.get("forecasts", {}).get("per_club"):
         predictions_path.write_text(json.dumps(analysis["forecasts"], indent=2), encoding="utf-8")
@@ -53,6 +57,12 @@ def parser() -> argparse.ArgumentParser:
         type=Path,
         help="Directory that will receive generated analytics and site files.",
     )
+    build.add_argument(
+        "--units",
+        choices=UNIT_SYSTEMS,
+        default="imperial",
+        help="Units shown on the dashboard. metric = metres, m/s ball speed, °C, kPa (club speed stays in mph).",
+    )
     return cli
 
 
@@ -60,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.command == "build":
         output_dir = normalize_output_dir(args.output_dir)
-        build_command(args.data_dir, output_dir)
+        build_command(args.data_dir, output_dir, args.units)
         return 0
     raise ValueError(f"Unsupported command: {args.command}")
 
